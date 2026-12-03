@@ -166,7 +166,7 @@ async function boot(){
  db=await claude.use('db').catch(()=>null);
  if(!db){clearTimeout(t);mode='local';localLoad();$('#sync').textContent='Modo local (sem sincronizar)';render();return}
  let got=0;
- COLS.forEach(c=>db.collection(c).onSnapshot(s=>{S[c]=s.docs.map(d=>({id:d.id,...d.data()}));if(c==='captacoes')S.captacoes=expandCap(S.captacoes);if(!s.metadata.fromCache){got++;if(got>=COLS.length){clearTimeout(t);mode='db';$('#sync').textContent='Sincronizado ✓'}}render()},e=>{clearTimeout(t);$('#sync').textContent='Erro no banco: '+e.code}));
+ COLS.forEach(c=>db.collection(c).onSnapshot(s=>{S[c]=s.docs.map(d=>({id:d.id,...d.data()}));if(c==='tarefas'){S.tarefasAll=S.tarefas;const me=meuId();S.tarefas=S.tarefasAll.filter(t=>window.isAdm?(!t._owner||t._owner===me):t._owner===me)}if(c==='captacoes')S.captacoes=expandCap(S.captacoes);if(!s.metadata.fromCache){got++;if(got>=COLS.length){clearTimeout(t);mode='db';$('#sync').textContent='Sincronizado ✓'}}render()},e=>{clearTimeout(t);$('#sync').textContent='Erro no banco: '+e.code}));
 }
 
 /* ---------- cálculos ---------- */
@@ -433,7 +433,7 @@ function render(){
  if(keep){const el=document.getElementById(keep.id);if(el){el.value=keep.v;el.focus();try{el.setSelectionRange(keep.s,keep.s)}catch(e){}}}
 }
 function taskRow(t){const late=t.prazo&&t.prazo<today()&&t.status!=='done';
- return `<div class="task ${t.status==='done'?'done':''}"><input type="checkbox" data-act="tgl" data-id="${t.id}" ${t.status==='done'?'checked':''} aria-label="Concluir"><div style="flex:1;cursor:pointer" data-act="editT" data-id="${t.id}"><div class="t">${esc(t.titulo)}</div><div class="sm">${t.prio==='A'?'<span class="tag A">Prioridade A</span>':''}${t.cat?`<span class="tag">${esc(t.cat)}</span>`:''}${t.corretor?`<span class="tag">${esc(corNome(t.corretor))}</span>`:''}${t.participantes?`<span class="tag" title="Participantes">👥 ${esc(t.participantes)}</span>`:''}${t.prazo?`<span class="tag ${late?'late':''}">${late?'atrasada · ':''}${fd(t.prazo)}</span>`:''}</div>${t.status==='done'&&t.notas?`<div class="sm mute">${esc(t.notas)}</div>`:''}</div></div>`}
+ return `<div class="task ${t.status==='done'?'done':''}">${editT(t)?`<input type="checkbox" data-act="tgl" data-id="${t.id}" ${t.status==='done'?'checked':''} aria-label="Concluir">`:`<span style="width:18px;flex:none;text-align:center;color:${t.status==='done'?'var(--green)':'var(--mute)'}">${t.status==='done'?'✓':'○'}</span>`}<div style="flex:1;cursor:pointer" data-act="editT" data-id="${t.id}"><div class="t">${esc(t.titulo)}</div><div class="sm">${!minhaT(t)&&donoNome(t._owner)?`<span class="tag" style="background:var(--greenbg);color:var(--green)">${esc(donoNome(t._owner))}</span>`:''}${t.prio==='A'?'<span class="tag A">Prioridade A</span>':''}${t.cat?`<span class="tag">${esc(t.cat)}</span>`:''}${t.corretor?`<span class="tag">${esc(corNome(t.corretor))}</span>`:''}${t.participantes?`<span class="tag" title="Participantes">👥 ${esc(t.participantes)}</span>`:''}${t.prazo?`<span class="tag ${late?'late':''}">${late?'atrasada · ':''}${fd(t.prazo)}</span>`:''}</div>${t.status==='done'&&t.notas?`<div class="sm mute">${esc(t.notas)}</div>`:''}</div></div>`}
 
 
 const RO_OK=new Set(['rgJump','ldClr','editR','editT','back','close','cbCopy','cliOpen','ctab','dl','exp','goT','ldCopy','ldPdf','lider','liderW','logout','openC','pickDia','rep','repPer','vMes','nop','cfClear','vClear']);
@@ -477,10 +477,23 @@ async function recStop(){if(!REC.on)return;const sr=REC.sr;REC.sr=null;try{sr&&s
 window.addEventListener('beforeunload',e=>{if(REC.on){e.preventDefault();e.returnValue=''}});
 
 /* ---------- papéis: gestor (Luiz/Alan) e corretor ---------- */
+const T_OK=new Set(['newT','tgl','mv','qAdd','vSave','vOrg','vRm','vClear','mic']);
+const NEG_VER=new Set(['negOpen','negEncTgl']);
+function okActs(){if(papel()!=='gestor')return [];const a=[...NEG_VER,'obsNew','obsDel','addRow','rmRow'];if(pode('negociacoes'))a.push(...G_OK);if(pode('tarefas'))a.push(...T_OK);if(pode('diario'))a.push('saveDia');return a}
+function podeAcao(A,el){if(papel()!=='gestor')return false;if(A==='fsave')return FORM_G;if(A==='delX')return pode('tarefas')&&el.dataset.c==='tarefas'&&FORM_G;return okActs().includes(A)}
 const G_OK=new Set(['negNew','negOpen','negEdit','negMove','negNote','negRec','negRecStop','negEnc','negReab','negDel','negEtapas','etAdd','etUp','etDown','etRm','etSave','negEncTgl','obsNew','obsDel','addRow','rmRow']);
 let FORM_G=false;
 const papel=()=>(window.centralState&&window.centralState.perfil&&window.centralState.perfil.papel)||'admin';
 const meuNome=()=>(window.centralState&&window.centralState.perfil&&window.centralState.perfil.nome)||'Fernando';
+const meuId=()=>(window.centralState&&window.centralState.user&&window.centralState.user.id)||'';
+const pode=x=>!!window.isAdm||((window.centralState&&window.centralState.perfil&&window.centralState.perfil.permissoes)||[]).includes(x);
+const perfisL=()=>((window.centralState&&window.centralState.perfis)||[]).filter(p=>p.papel!=='corretor');
+const donoNome=id=>{const p=perfisL().find(x=>x.id===id);return p?p.nome:''};
+const minhaT=t=>!t||!t.id||!t._owner||t._owner===meuId();
+const editT=t=>!!window.isAdm||(pode('tarefas')&&minhaT(t));
+let tPessoa='eu';
+const tAll=()=>S.tarefasAll||S.tarefas;
+const tarefasDe=p=>p==='todos'?tAll():p==='eu'?S.tarefas:tAll().filter(t=>t._owner===p);
 const ddias=a=>a?days(a.slice(0,10),today()):null;
 function openDlg(t,body,foot){FORM_G=false;$('#dlg').classList.remove('gok');$('#dlgT').textContent=t;$('#dlgB').innerHTML=body;$('#dlgF').innerHTML=foot||'<button class="btn" data-act="close">Fechar</button>';if(!$('#dlg').open)$('#dlg').showModal()}
 function formG(...a){form(...a);FORM_G=true;$('#dlg').classList.add('gok')}
@@ -660,8 +673,8 @@ function vHoje(){const d=today(),op=openTasks(),late=op.filter(t=>t.prazo&&t.pra
  const sem=S.corretores.filter(c=>c.status!=='Inativo').map(c=>({c,l:lastMeet(c.id)})).filter(x=>!x.l||days(x.l,d)>15).sort((a,b)=>(a.l||'').localeCompare(b.l||''));
  const wk=[...Array(7)].map((_,i)=>{const dt=new Date(Date.now()-(6-i)*864e5).toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'});return{dt,n:S.tarefas.filter(t=>t.feito===dt).length}}),mx=Math.max(1,...wk.map(w=>w.n));
  const dn=new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',timeZone:'America/Sao_Paulo'});
- return `<div class="row sp"><div><h2 style="font-size:24px;text-transform:capitalize">${esc(dn)}</h2><div class="mute sm">Bloco Fernando: 1:1 com plano de ação, vitrine, obras, agenciamentos, placas, exclusividades e leads</div></div>
- <div class="row"><button class="btn pri" data-act="newT">+ Tarefa</button><button class="btn" data-act="newR">+ Reunião</button><button class="btn" data-act="newNota">+ Nota de corretor</button></div></div>
+ return `<div class="row sp"><div><h2 style="font-size:24px;text-transform:capitalize">${esc(dn)}</h2><div class="mute sm">${window.isAdm?'Bloco Fernando: 1:1 com plano de ação, vitrine, obras, agenciamentos, placas, exclusividades e leads':meuNome()==='Alan'?'Bloco Alan: visitas acompanhadas, propostas, construtoras e fechamentos':'Visão geral da gestão'}</div></div>
+ <div class="row">${pode('tarefas')?'<button class="btn pri" data-act="newT">+ Tarefa</button>':''}<button class="btn" data-act="newR">+ Reunião</button><button class="btn" data-act="newNota">+ Nota de corretor</button></div></div>
  <div class="kpis"><div class="kpi"><b>${op.length}</b><span>tarefas abertas</span></div><div class="kpi ${late.length?'alert':''}"><b>${late.length}</b><span>atrasadas</span></div><div class="kpi ok"><b>${doneT}</b><span>concluídas hoje</span></div>
  <div class="kpi"><b>${oo}<small class="mute" style="font-size:15px"> / ${+cfg().meta11||40}</small></b><span>1:1 no mês</span><div class="meter"><i style="width:${Math.min(100,oo/(+cfg().meta11||40)*100)}%"></i></div></div><div class="kpi"><b>${brlC(mr.vlv)}</b><span>VGV de ${mes(m)} · meta ${brlC(mr.meta)}</span><div class="meter"><i style="width:${mr.meta?Math.min(100,mr.vlv/mr.meta*100):0}%"></i></div></div></div>
  ${timeHoje()}${leadsOntemBox()}<div class="grid2"><section class="box"><div class="row sp"><h2>Foco de hoje</h2><span class="mute sm">${foco.length} itens</span></div>${foco.length?foco.map(taskRow).join(''):'<p class="empty">Nada pendente para hoje. Use + Tarefa para planejar.</p>'}
@@ -677,20 +690,23 @@ function diaForm(d,e){return `${consol(d)}<label for="dResumo">Resumo do dia</la
  <label for="dProx">Próximos passos</label><textarea id="dProx" data-k="proximos">${esc(e.proximos)}</textarea>
  <div class="row" style="margin-top:10px"><button class="btn pri" data-act="saveDia" data-d="${d}">Salvar registro</button>${e.upd?`<span class="mute sm">salvo ${new Date(e.upd).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</span>`:''}</div>`}
 
-function vTarefas(){let a=S.tarefas.slice();const f=filt;
+function vTarefas(){let a=tarefasDe(tPessoa).slice();const f=filt;
  if(f.cat)a=a.filter(t=>t.cat===f.cat);if(f.cor)a=a.filter(t=>t.corretor===f.cor);if(f.q){const q=f.q.toLowerCase();a=a.filter(t=>(t.titulo+' '+(t.notas||'')).toLowerCase().includes(q))}
  const sort=x=>x.sort((p,q)=>(p.prio||'B').localeCompare(q.prio||'B')||(p.prazo||'9').localeCompare(q.prazo||'9'));
  const col=(st,nm)=>{const it=sort(a.filter(t=>(t.status||'todo')===st));const show=st==='done'?it.sort((p,q)=>(q.feito||'').localeCompare(p.feito||'')).slice(0,30):it;
   return `<div class="col"><h3>${nm}<span class="mute sm">${it.length}</span></h3>${show.map(t=>{const late=t.prazo&&t.prazo<today()&&st!=='done';return `<div class="card" data-act="editT" data-id="${t.id}"><div style="font-weight:600">${esc(t.titulo)}</div><div class="sm" style="margin-top:4px">${t.prio==='A'?'<span class="tag A">A</span>':''}${t.cat?`<span class="tag">${esc(t.cat)}</span>`:''}${t.corretor?`<span class="tag">${esc(corNome(t.corretor))}</span>`:''}${t.participantes?`<span class="tag" title="Participantes">👥 ${esc(t.participantes)}</span>`:''}${t.prazo?`<span class="tag ${late?'late':''}">${fd(t.prazo)}</span>`:''}${st==='done'&&t.feito?`<span class="tag g">feita ${fd(t.feito)}</span>`:''}</div>
-  <div class="row" style="margin-top:8px">${st!=='todo'?`<button class="btn mini" data-act="mv" data-id="${t.id}" data-s="${st==='done'?'doing':'todo'}">←</button>`:''}${st!=='done'?`<button class="btn mini" data-act="mv" data-id="${t.id}" data-s="${st==='todo'?'doing':'done'}">${st==='todo'?'Iniciar →':'Concluir ✓'}</button>`:''}</div></div>`}).join('')||'<p class="empty">Vazio</p>'}</div>`};
+  <div class="row" style="margin-top:8px">${!minhaT(t)&&donoNome(t._owner)?`<span class="tag">${esc(donoNome(t._owner))}</span>`:''}${editT(t)&&st!=='todo'?`<button class="btn mini" data-act="mv" data-id="${t.id}" data-s="${st==='done'?'doing':'todo'}">←</button>`:''}${editT(t)&&st!=='done'?`<button class="btn mini" data-act="mv" data-id="${t.id}" data-s="${st==='todo'?'doing':'done'}">${st==='todo'?'Iniciar →':'Concluir ✓'}</button>`:''}</div></div>`}).join('')||'<p class="empty">Vazio</p>'}</div>`};
  const td=tDia||today(),dn=doneOn(td),cs=S.corretores.slice().sort((x,y)=>x.nome.localeCompare(y.nome));
- return `<div class="row sp"><h2 style="font-size:24px">Tarefas</h2><button class="btn" data-act="newT">+ Planejar tarefa</button></div>
- ${voicePanel(td)}
- <section class="box" style="margin:12px 0"><div class="row sp"><h3>Registrar manualmente</h3><div class="row"><label for="tDia" style="margin:0">Dia</label><input type="date" id="tDia" value="${td}" style="width:auto"></div></div>
+ const pes=[['eu','Minhas'],...perfisL().filter(p=>p.id!==meuId()).map(p=>[p.id,p.nome]),['todos','Todos']];
+ const outro=tPessoa!=='eu';
+ return `<div class="row sp"><h2 style="font-size:24px">Tarefas</h2>${pode('tarefas')?'<button class="btn" data-act="newT">+ Planejar tarefa</button>':''}</div>
+ <div class="row" style="gap:6px;margin:8px 0 4px;flex-wrap:wrap">${pes.map(([v,l])=>`<button class="btn mini ${tPessoa===v?'pri':''}" data-act="tPes" data-v="${v}">${esc(l)}</button>`).join('')}${outro?'<span class="mute sm">somente visualização</span>':''}</div>
+ ${outro||!pode('tarefas')?'':voicePanel(td)}
+ ${outro||!pode('tarefas')?'':`<details class="box" style="margin:12px 0" ${tDia&&tDia!==today()?"open":""}><summary style="cursor:pointer;font-weight:600">Registrar manualmente uma tarefa feita</summary><div class="row sp" style="margin-top:8px"><h3 style="margin:0"></h3><div class="row"><label for="tDia" style="margin:0">Dia</label><input type="date" id="tDia" value="${td}" style="width:auto"></div></div>
  <div class="f2"><div><label for="qT">Tarefa realizada</label><input id="qT" placeholder="Ex.: atualizei o pipeline da Cris no Loft"></div><div class="f2" style="gap:0 10px"><div><label for="qC">Frente</label><select id="qC">${['',...CATS].map(c=>`<option>${c}</option>`).join('')}</select></div><div><label for="qK">Corretor</label><select id="qK"><option value="">—</option>${cs.map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select></div></div>
  <div style="grid-column:1/-1"><label for="qN">Detalhes — o que foi feito, alterado ou imputado</label><textarea id="qN" placeholder="Ex.: movi 4 negócios de Atendimento para Perdido com motivo, agendei atividades de retorno…"></textarea></div></div>
  <div class="row" style="margin-top:10px"><button class="btn pri" data-act="qAdd">Registrar como feita em ${fd(td)}</button><span class="mute sm">vai direto para o Diário de ${fd(td)}</span></div>
- <h3 class="section-t">Feito em ${fd(td)} — ${dn.length}</h3>${dn.map(taskRow).join('')||'<p class="empty">Nada registrado neste dia ainda.</p>'}</section>
+ <h3 class="section-t">Feito em ${fd(td)} — ${dn.length}</h3>${dn.map(taskRow).join('')||'<p class="empty">Nada registrado neste dia ainda.</p>'}</details>`}
  <div class="row" style="margin:12px 0"><input id="fq" placeholder="Buscar" value="${esc(f.q)}" data-f="q" style="max-width:240px"><select data-f="cat" style="max-width:200px"><option value="">Todas as categorias</option>${CATS.map(c=>`<option ${f.cat===c?'selected':''}>${c}</option>`).join('')}</select><select data-f="cor" style="max-width:220px"><option value="">Todos os corretores</option>${S.corretores.slice().sort((x,y)=>x.nome.localeCompare(y.nome)).map(c=>`<option value="${c.id}" ${f.cor===c.id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></div>
  <div class="grid3">${col('todo','A fazer')}${col('doing','Fazendo')}${col('done','Feito')}</div>`}
 
@@ -878,8 +894,8 @@ function form(title,fields,vals,cb,extra){FORM_G=false;$('#dlg').classList.remov
 function rowH(cols,r){r=r||{};return `<tr>${cols.map(c=>`<td>${c.t==='chk'?`<input type="checkbox" ${r[c.k]?'checked':''} style="width:20px;height:20px" aria-label="${c.l}">`:`<input type="${c.t||'text'}" value="${esc(r[c.k]??'')}" ${c.ph?`placeholder="${c.ph}"`:''} style="min-width:${c.w||90}px">`}</td>`).join('')}<td><button class="btn mini del" type="button" data-act="rmRow" aria-label="Remover">✕</button></td></tr>`}
 const close=()=>$('#dlg').close();
 
-function taskForm(t){t=t||{status:'todo',prio:'B'};
- form(t.id?'Editar tarefa':'Nova tarefa',[{k:'titulo',l:'Tarefa',full:1},{k:'cat',l:'Categoria',t:'sel',o:['',...CATS]},{k:'prio',l:'Prioridade',t:'sel',o:[['A','A — alta'],['B','B — média'],['C','C — baixa']]},{k:'prazo',l:'Prazo',t:'date'},{k:'status',l:'Status',t:'sel',o:[['todo','A fazer'],['doing','Fazendo'],['done','Feito']]},{k:'corretor',l:'Corretor',t:'sel',o:[['','—'],...S.corretores.slice().sort((a,b)=>a.nome.localeCompare(b.nome)).map(c=>[c.id,c.nome])]},{k:'feito',l:'Concluída em',t:'date'},{k:'participantes',l:'Participantes',hint:'quem fez junto, separado por vírgula (ex.: Fernando, Alan, Luiz)'},{k:'notas',l:'Notas',t:'area'}],t,async o=>{if(!o.titulo)return toast('Dê um nome à tarefa');if(o.status==='done'&&!o.feito)o.feito=today();if(o.status!=='done')o.feito='';await save('tarefas',{...t,...o});close()},t.id?`<button class="btn del" data-act="delX" data-c="tarefas" data-id="${t.id}" style="margin-right:auto">Excluir</button>`:'')}
+function taskForm(t){t=t||{status:'todo',prio:'B'};setTimeout(()=>{if(!window.isAdm&&editT(t)){FORM_G=true;$('#dlg').classList.add('gok')}},0);
+ form(t.id?'Editar tarefa':'Nova tarefa',[{k:'titulo',l:'Tarefa',full:1},{k:'cat',l:'Categoria',t:'sel',o:['',...CATS]},{k:'prio',l:'Prioridade',t:'sel',o:[['A','A — alta'],['B','B — média'],['C','C — baixa']]},{k:'prazo',l:'Prazo',t:'date'},{k:'status',l:'Status',t:'sel',o:[['todo','A fazer'],['doing','Fazendo'],['done','Feito']]},{k:'corretor',l:'Corretor',t:'sel',o:[['','—'],...S.corretores.slice().sort((a,b)=>a.nome.localeCompare(b.nome)).map(c=>[c.id,c.nome])]},{k:'feito',l:'Concluída em',t:'date'},{k:'participantes',l:'Participantes',hint:'quem fez junto, separado por vírgula (ex.: Fernando, Alan, Luiz)'},{k:'notas',l:'Notas',t:'area'}],t,async o=>{if(!o.titulo)return toast('Dê um nome à tarefa');if(o.status==='done'&&!o.feito)o.feito=today();if(o.status!=='done')o.feito='';await save('tarefas',{...t,...o});close()},editT(t)&&t.id?`<button class="btn del" data-act="delX" data-c="tarefas" data-id="${t.id}" style="margin-right:auto">Excluir</button>`:'')}
 function meetForm(r){r=r||{data:today(),tipo:'1:1'};
  form(r.id?'Editar reunião':'Nova reunião',[{k:'data',l:'Data',t:'date'},{k:'tipo',l:'Tipo',t:'sel',o:TIPOS},{k:'corretor',l:'Corretor',t:'sel',o:[['','—'],...S.corretores.slice().sort((a,b)=>a.nome.localeCompare(b.nome)).map(c=>[c.id,c.nome])]},{k:'titulo',l:'Assunto'},{k:'pauta',l:'Pauta',t:'area'},{k:'resumo',l:'Resumo / o que foi tratado',t:'area',h:120},{k:'encaminhamentos',l:'Encaminhamentos / combinados',t:'area',hint:'um por linha — viram cobrança se vencerem',h:100},{k:'prazoEnc',l:'Prazo dos combinados',t:'date',hint:'padrão: 7 dias'},{k:'link',l:'Link da ata no Drive',full:1},{k:'transcricao',l:'Transcrição da gravação',t:'area',h:160,full:1}],r,async o=>{const id=await save('reunioes',{...r,...o});
   if(document.getElementById('mkTasks')?.checked&&o.encaminhamentos){for(const l of o.encaminhamentos.split('\n').map(s=>s.replace(/^[•\-\s]+/,'').trim()).filter(Boolean))await save('tarefas',{titulo:l,cat:o.tipo==='1:1'?'1:1':'Outro',prio:'B',status:'todo',corretor:o.corretor,notas:'Da reunião de '+fd(o.data),criado:today()})}close()},
@@ -944,8 +960,9 @@ async function toDrive(){const st=$('#repSt');const mcp=await capUse('mcp');if(!
 
 /* ---------- eventos ---------- */
 document.addEventListener('click',async ev=>{const el=ev.target.closest('[data-act]');if(!el)return;const A=el.dataset.act,id=el.dataset.id;
+ if(A==='tPes'){tPessoa=el.dataset.v;return render()}
  if(A==='logout')return centralAuth.logout();
- if(!window.isAdm&&!RO_OK.has(A)&&!(papel()==='gestor'&&(G_OK.has(A)||(A==='fsave'&&FORM_G)))){ev.preventDefault();return toast('Seu acesso é somente para visualização.')}
+ if(!window.isAdm&&!RO_OK.has(A)&&!podeAcao(A,el)){ev.preventDefault();return toast('Seu acesso é somente para visualização.')}
  if(G_OK.has(A)&&A!=='addRow'&&A!=='rmRow'){ev.preventDefault();return negHandle(A,el,id)}
  if(A==='vitNew')return vitForm();if(A==='vitEdit')return vitForm(S.vitrine.find(x=>x.id===id));
  if(A==='rgNew')return rgForm();if(A==='rgEdit')return rgForm(S.regras.find(x=>x.id===id));
@@ -994,9 +1011,9 @@ document.addEventListener('click',async ev=>{const el=ev.target.closest('[data-a
  if(A==='qAdd'){const t=$('#qT').value.trim();if(!t)return toast('Descreva a tarefa realizada');const d=tDia||today();await save('tarefas',{titulo:t,cat:$('#qC').value,corretor:$('#qK').value,notas:$('#qN').value.trim(),prio:'B',status:'done',feito:d,prazo:d,criado:today()});['qT','qN','qC','qK'].forEach(k=>delete drafts[k]);toast('Registrada em '+fd(d));return}
  if(A==='fsave')return onSave&&onSave();
  if(A==='newT')return taskForm(el.dataset.c?{status:'todo',prio:'B',corretor:el.dataset.c,prazo:today()}:null);
- if(A==='editT'){const t=S.tarefas.find(x=>x.id===id);return t&&taskForm(t)}
- if(A==='tgl'){const t=S.tarefas.find(x=>x.id===id);const dn=t.status!=='done';return save('tarefas',{...t,status:dn?'done':'todo',feito:dn?today():''})}
- if(A==='mv'){const t=S.tarefas.find(x=>x.id===id);const s=el.dataset.s;return save('tarefas',{...t,status:s,feito:s==='done'?today():''})}
+ if(A==='editT'){const t=tAll().find(x=>x.id===id);if(!t)return;if(!editT(t))return openDlg(t.titulo,`<p class="sm"><b>${esc(donoNome(t._owner)||'—')}</b> · ${({todo:'A fazer',doing:'Fazendo',done:'Feito'})[t.status||'todo']}${t.feito?' em '+fd(t.feito):''}${t.prazo?' · prazo '+fd(t.prazo):''}</p>${t.cat?`<span class="tag">${esc(t.cat)}</span>`:''}${t.corretor?`<span class="tag">${esc(corNome(t.corretor))}</span>`:''}${t.participantes?`<span class="tag">👥 ${esc(t.participantes)}</span>`:''}${t.notas?`<div style="white-space:pre-wrap;margin-top:10px">${esc(t.notas)}</div>`:''}`);return taskForm(t)}
+ if(A==='tgl'){const t=S.tarefas.find(x=>x.id===id);if(!t||!editT(t))return;const dn=t.status!=='done';return save('tarefas',{...t,status:dn?'done':'todo',feito:dn?today():''})}
+ if(A==='mv'){const t=S.tarefas.find(x=>x.id===id);if(!t||!editT(t))return;const s=el.dataset.s;return save('tarefas',{...t,status:s,feito:s==='done'?today():''})}
  if(A==='saveDia'){const d=el.dataset.d,o={id:d,data:d};$('#main').querySelectorAll('textarea[data-k]').forEach(t=>o[t.dataset.k]=t.value);['dResumo','dReal','dSit','dFb','dProx'].forEach(k=>delete drafts[k]);await save('diario',o);return toast('Registro de '+fd(d)+' salvo')}
  if(A==='pickDia'){['dResumo','dReal','dSit','dFb','dProx'].forEach(k=>delete drafts[k]);sel={dia:el.dataset.d};return render()}
  if(A==='repPer'){const i=$('#pIni').value,f=$('#pFim').value;if(!i||!f||i>f)return toast('Confira as datas');return repDlg('per',[i,f])}
@@ -1034,7 +1051,7 @@ function route(){const h=location.hash.slice(1);view=['hoje','tarefas','diario',
 addEventListener('hashchange',()=>{sel=null;route()});
 route();
 window.isAdm=false;centralAuth.start(st=>{const pp=st.perfil.papel;window.isAdm=pp==='admin';$('#whoName').textContent=st.perfil.nome+(pp==='gestor'?' · gestor':pp==='corretor'?'':'');
- if(!window.isAdm){document.body.classList.add('ro');if(pp==='corretor')document.body.classList.add('cor');const ok=[...RO_OK,...(pp==='gestor'?[...G_OK]:[])];const stl=document.createElement('style');stl.textContent='body.ro [data-act]:not('+ok.map(a=>'[data-act="'+a+'"]').join(',')+'):not(.card):not(.negc){display:none!important}body.ro #dlg.gok [data-act="fsave"]{display:inline-flex!important}body.ro #fbNext,body.ro #notaTxt,body.ro #main textarea[data-k],body.ro #notaMes{pointer-events:none;opacity:.8}';document.head.appendChild(stl)}
+ if(!window.isAdm){document.body.classList.add('ro');if(pp==='corretor')document.body.classList.add('cor');const ok=[...RO_OK,...okActs()];const stl=document.createElement('style');stl.textContent='body.ro [data-act]:not('+ok.map(a=>'[data-act="'+a+'"]').join(',')+'):not(.card):not(.negc){display:none!important}body.ro #dlg.gok [data-act="fsave"]{display:inline-flex!important}'+(pode('tarefas')?'body.ro #dlg.gok [data-act="delX"]{display:inline-flex!important}':'')+(pode('diario')?'':'body.ro #main textarea[data-k]{pointer-events:none;opacity:.8}')+'body.ro #fbNext,body.ro #notaTxt,body.ro #notaMes{pointer-events:none;opacity:.8}';document.head.appendChild(stl)}
  if(window.isAdm){const n=$('#nav');if(n&&!n.querySelector('[href="#admin"]'))n.insertAdjacentHTML('beforeend','<a href="#admin">Administração</a>')}
  const h=document.querySelector('.brand h1');if(h)h.textContent=pp==='corretor'?'Minha gestão — '+st.perfil.nome:'Central da Gestão — '+st.perfil.nome;if(pp==='corretor'){const sm=document.querySelector('.brand small');if(sm)sm.textContent='Reserva Imob · Balneário Camboriú'}
  route();boot();voiceInit()});

@@ -173,7 +173,7 @@
 
   /* ---------- login ---------- */
   async function loadPerfil() {
-    const { data } = await sb.from('perfis').select('id,nome,papel,email,corretor,ativo').eq('id', state.user.id).maybeSingle();
+    const { data } = await sb.from('perfis').select('id,nome,papel,email,corretor,ativo,permissoes').eq('id', state.user.id).maybeSingle();
     state.perfil = data && data.ativo === false ? null : data;
     const { data: all } = await sb.from('perfis').select('id,nome,papel');
     state.perfis = all || [];
